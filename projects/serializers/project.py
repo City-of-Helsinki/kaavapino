@@ -2249,6 +2249,11 @@ class ProjectSerializer(serializers.ModelSerializer):
         old_value = json.loads(json.dumps(old_value, default=str))
         labels = {}
 
+        if new_value == old_value and attribute.value_type not in (
+            Attribute.TYPE_GEOMETRY, Attribute.TYPE_FILE, Attribute.TYPE_IMAGE,
+        ):
+            return
+
         if attribute.value_type == Attribute.TYPE_CHOICE:
             if new_value:
                 labels = {**labels, **self._get_labels(
