@@ -5,7 +5,14 @@ from django.test import RequestFactory
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from projects.models import Attribute, OverviewFilter, OverviewFilterAttribute, Project
+from projects.models import (
+    Attribute,
+    Deadline,
+    OverviewFilter,
+    OverviewFilterAttribute,
+    Project,
+    ProjectDeadline,
+)
 from projects.views import ProjectViewSet
 
 
@@ -121,6 +128,77 @@ def test_admin_project_list_includes_other_users_private_projects(
     assert {project["id"] for project in response.json()["results"]} == {
         private_project.pk,
     }
+
+
+@pytest.mark.django_db
+def test_project_list_does_not_fetch_deadline_data(
+    f_user, f_project, monkeypatch
+):
+    client = APIClient()
+    client.force_authenticate(user=f_user)
+    monkeypatch.setattr(
+        "projects.serializers.project.ProjectDeadlineSerializer.data",
+        property(lambda serializer: pytest.fail("deadline data was serialized")),
+    )
+
+    response = client.get(reverse("projects-list"), {"status": "active"})
+
+    assert response.status_code == 200
+    assert "deadlines" not in response.json()["results"][0]
+    assert "phase_start_date" not in response.json()["results"][0]
+
+
+@pytest.fixture
+def f_project_with_deadline(f_project):
+    deadline = Deadline.objects.create(
+        abbreviation="T1",
+        phase=f_project.phase,
+        subtype=f_project.subtype,
+        index=1,
+    )
+    project_deadline = ProjectDeadline.objects.create(
+        deadline=deadline,
+        project=f_project,
+        date=date(2026, 1, 10),
+    )
+    f_project.deadlines.add(project_deadline)
+    return f_project
+
+
+@pytest.mark.django_db
+def test_project_deadlines_returns_data_keyed_by_requested_visible_ids(
+    f_user, f_user2, f_project_with_deadline, project_factory
+):
+    other_private = project_factory(user=f_user2, public=False)
+    client = APIClient()
+    client.force_authenticate(user=f_user)
+
+    response = client.get(
+        reverse("projects-deadlines"),
+        {"ids": f"{f_project_with_deadline.pk},{other_private.pk},999999"},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert list(data) == [str(f_project_with_deadline.pk)]
+    project_data = data[str(f_project_with_deadline.pk)]
+    assert project_data["phase_start_date"] == "2026-01-10"
+    assert project_data["deadlines"][0]["abbreviation"] == "T1"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "ids",
+    [None, "", "1,abc", ",".join(str(i) for i in range(1, 102))],
+)
+def test_project_deadlines_rejects_invalid_ids(f_user, ids):
+    client = APIClient()
+    client.force_authenticate(user=f_user)
+    params = {} if ids is None else {"ids": ids}
+
+    response = client.get(reverse("projects-deadlines"), params)
+
+    assert response.status_code == 400
 
 
 @pytest.mark.django_db
