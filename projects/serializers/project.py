@@ -5,6 +5,7 @@ import time
 import numpy as np
 import requests
 from requests.exceptions import Timeout
+from PIL import Image
 from typing import List, NamedTuple, Type
 
 from actstream import action
@@ -2586,6 +2587,23 @@ class ProjectFileSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs: dict):
         self._validate_attribute(attrs["attribute"], attrs["project"])
+
+        if attrs["attribute"].value_type == Attribute.TYPE_IMAGE:
+            uploaded_file = attrs["file"]
+            try:
+                uploaded_file.seek(0)
+                with Image.open(uploaded_file) as image:
+                    if image.format not in {"JPEG", "PNG"}:
+                        raise ValidationError(
+                            {"file": _("Only PNG and JPG/JPEG images are allowed.")}
+                        )
+                    image.verify()
+            except OSError:
+                raise ValidationError(
+                    {"file": _("The uploaded file is not a valid PNG or JPG/JPEG image.")}
+                )
+            finally:
+                uploaded_file.seek(0)
 
         return attrs
 
