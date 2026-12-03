@@ -88,6 +88,7 @@ from projects.serializers.project import (
     ProjectSerializer,
     ProjectSnapshotSerializer,
     ProjectListSerializer,
+    ProjectListDeadlineSerializer,
     ProjectOverviewSerializer,
     ProjectOnMapOverviewSerializer,
     ProjectSubtypeOverviewSerializer,
@@ -337,11 +338,94 @@ class ProjectViewSet(NestedViewSetMixin, viewsets.ModelViewSet):
         context["timeline_save"] = self.request.query_params.get('timeline_save', False)
 
         if self.action == "list":
-            context["project_schedule_cache"] = \
-                cache.get("serialized_project_schedules", {})
             context["listview_attribute_columns"] = ListViewAttributeColumn.objects.all().select_related("attribute")
+        elif self.action == "deadlines":
+            context["project_schedule_cache"] = cache.get(
+                "serialized_project_schedules", {}
+            )
 
         return context
+
+    MAX_DEADLINE_PROJECT_IDS = 100
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "ids",
+                OpenApiTypes.STR,
+                required=True,
+                description=(
+                    "Comma-separated project ids, "
+                    f"at most {MAX_DEADLINE_PROJECT_IDS}"
+                ),
+            ),
+        ],
+        responses={
+            200: {
+                "type": "object",
+                "description": "Deadline data keyed by project id",
+                "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                        "phase_start_date": {
+                            "type": "string",
+                            "format": "date",
+                            "nullable": True,
+                        },
+                        "deadlines": {"type": "array", "items": {"type": "object"}},
+                    },
+                },
+            },
+            400: OpenApiTypes.STR,
+            401: OpenApiTypes.STR,
+        },
+    )
+    @action(
+        methods=["get"],
+        detail=False,
+        permission_classes=[IsAuthenticated],
+    )
+    def deadlines(self, request):
+        """Return deadline data keyed by project id.
+
+        Ids that don't exist or aren't visible to the user are omitted.
+        """
+        ids_param = request.query_params.get("ids", "")
+        try:
+            ids = {int(_id) for _id in ids_param.split(",") if _id.strip()}
+        except ValueError:
+            return Response(
+                "ids must be a comma-separated list of integers",
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not ids:
+            return Response("ids is required", status=status.HTTP_400_BAD_REQUEST)
+        if len(ids) > self.MAX_DEADLINE_PROJECT_IDS:
+            return Response(
+                f"At most {self.MAX_DEADLINE_PROJECT_IDS} ids allowed",
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        queryset = self._filter_private(
+            Project.objects.filter(pk__in=ids), request.user
+        ).prefetch_related(
+            "deadlines",
+            "deadlines__deadline",
+            "deadlines__deadline__attribute",
+            "deadlines__deadline__date_type",
+            "deadlines__deadline__phase",
+            "deadlines__deadline__phase__project_subtype",
+            "deadlines__deadline__subtype",
+            "deadlines__deadline__distances_to_previous",
+            "deadlines__deadline__distances_to_next",
+            "deadlines__project",
+            "deadlines__project__deadlines",
+        )
+        context = self.get_serializer_context()
+        return Response({
+            project.pk: ProjectListDeadlineSerializer(project, context=context).data
+            for project in queryset
+        })
 
     @extend_schema(
         responses={

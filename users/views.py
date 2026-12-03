@@ -6,6 +6,7 @@ from django.http import Http404
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from drf_spectacular.types import OpenApiTypes
 from rest_framework import mixins, status
+from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import GenericViewSet
@@ -21,6 +22,10 @@ class UserViewSet(mixins.RetrieveModelMixin, mixins.ListModelMixin, GenericViewS
     queryset = get_user_model().objects.filter(hide_from_ui=False, username__startswith="u-").prefetch_related("groups", "additional_groups")
     serializer_class = UserSerializer
     lookup_field = "uuid"
+
+    @action(detail=False, methods=["get"])
+    def me(self, request):
+        return Response(self.get_serializer(request.user).data)
 
 
 class PersonnelList(APIView):

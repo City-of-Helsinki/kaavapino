@@ -439,8 +439,6 @@ class ProjectListSerializer(serializers.ModelSerializer):
     user_email = serializers.SerializerMethodField()
     attribute_data = AttributeDataField(allow_null=True, required=False)
     type = serializers.SerializerMethodField()
-    phase_start_date = serializers.SerializerMethodField()
-    deadlines = serializers.SerializerMethodField()
     priority = serializers.SerializerMethodField()
 
     class Meta:
@@ -464,8 +462,6 @@ class ProjectListSerializer(serializers.ModelSerializer):
             "onhold",
             "create_principles",
             "create_draft",
-            "phase_start_date",
-            "deadlines",
             "priority",
         ]
 
@@ -476,15 +472,6 @@ class ProjectListSerializer(serializers.ModelSerializer):
     @extend_schema_field(OpenApiTypes.INT)
     def get_type(self, project):
         return project.type.pk
-
-    @extend_schema_field(OpenApiTypes.DATE)
-    def get_phase_start_date(self, project):
-        try:
-            return project.deadlines \
-                .filter(deadline__phase=project.phase) \
-                .order_by("deadline__index").first().date
-        except AttributeError:
-            return None
 
     def get_attribute_data(self, project):
         static_properties = [
@@ -517,20 +504,44 @@ class ProjectListSerializer(serializers.ModelSerializer):
 
         return return_data
 
+    @extend_schema_field(ProjectPrioritySerializer(many=False))
+    def get_priority(self, project):
+        return ProjectPrioritySerializer(project.priority).data if project.priority else None
+
+
+class ProjectListDeadlineSerializer(serializers.ModelSerializer):
+    phase_start_date = serializers.SerializerMethodField()
+    deadlines = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Project
+        fields = [
+            "phase_start_date",
+            "deadlines",
+        ]
+
+    @extend_schema_field(OpenApiTypes.DATE)
+    def get_phase_start_date(self, project):
+        for project_deadline in project.deadlines.all():
+            if project_deadline.deadline.phase_id == project.phase_id:
+                return project_deadline.date
+        return None
+
     @extend_schema_field(ProjectDeadlineSerializer(many=True))
     def get_deadlines(self, project):
         project_schedule_cache = self.context.get("project_schedule_cache", {})
         if project.pk in project_schedule_cache:
             return project_schedule_cache[project.pk]
-        schedule_data = ProjectDeadlineSerializer(project.deadlines, many=True, allow_null=True, required=False).data
+        schedule_data = ProjectDeadlineSerializer(
+            project.deadlines.all(),
+            many=True,
+            allow_null=True,
+            required=False,
+        ).data
         schedule_cache = cache.get("serialized_project_schedules", {})
         schedule_cache[project.pk] = schedule_data
         cache.set("serialized_project_schedules", schedule_cache, None)
         return schedule_data
-
-    @extend_schema_field(ProjectPrioritySerializer(many=False))
-    def get_priority(self, project):
-        return ProjectPrioritySerializer(project.priority).data if project.priority else None
 
 
 class ProjectExternalDocumentSerializer(serializers.Serializer):
