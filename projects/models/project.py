@@ -13,6 +13,7 @@ from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import SearchVector, SearchVectorField
 from django.core.serializers.json import DjangoJSONEncoder, json
 from django.core.validators import MinValueValidator, MaxValueValidator
+from django.db.models import Q
 from django.db.models.expressions import Value
 from django.urls import reverse_lazy
 from django.utils.text import slugify
@@ -1810,6 +1811,36 @@ class EmailMessage(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, editable=False)
 
 
+STATE_EMPTY = "empty"
+STATE_IN_PROGRESS = "in_progress"
+STATE_COMPLETED = "completed"
+
+STATE_CHOICES = (
+    (STATE_EMPTY, _("empty")),
+    (STATE_IN_PROGRESS, _("in progress")),
+    (STATE_COMPLETED, _("completed")),
+)
+
+class ProjectAttributeState(models.Model):
+    state = models.CharField(
+        max_length=64, verbose_name=_("state"), choices=STATE_CHOICES, default=STATE_EMPTY
+    )
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="attribute_states")
+    fieldset_attribute = models.ForeignKey(Attribute, on_delete=models.CASCADE, related_name="fieldset_attribute_states", null=True, blank=True)
+    fieldset_attribute_index = models.IntegerField(null=True, blank=True)
+    attribute = models.ForeignKey(Attribute, on_delete=models.CASCADE, related_name="attribute_states")
+    class Meta:
+        unique_together = ('project', 'attribute', 'fieldset_attribute', 'fieldset_attribute_index')
+        verbose_name = _("attribute state")
+        verbose_name_plural = _("attribute states")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(state__in=["empty", "in_progress", "completed"]),
+                name="project_attribute_state_valid_state",
+            ),
+        ]
+
+
 # Register auditlog for models
 from auditlog.registry import auditlog
 #auditlog.register(BaseAttributeMatrixStructure)
@@ -1840,3 +1871,4 @@ auditlog.register(FieldsetPathLocation)
 auditlog.register(ProjectAttributeFileFieldsetPathLocation)
 auditlog.register(FieldCommentFieldsetPathLocation)
 auditlog.register(EmailTemplate)
+#auditlog.register(ProjectAttributeState)

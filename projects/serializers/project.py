@@ -55,8 +55,9 @@ from projects.models import (
     FieldSetAttribute,
     EmailMessage,
     EmailTemplate,
+    ProjectAttributeMultipolygonGeometry,
+    ProjectAttributeState,
 )
-from projects.models.project import ProjectAttributeMultipolygonGeometry
 from projects.permissions.media_file_permissions import (
     has_project_attribute_file_permissions,
 )
@@ -2745,3 +2746,26 @@ class EmailMessageSerializer(serializers.ModelSerializer):
             attrs['template'] = EmailTemplate.objects.get(id=template_id)
 
         return attrs
+
+
+class ProjectAttributeStateSerializer(serializers.ModelSerializer):
+
+    project_name = serializers.SerializerMethodField()
+    attribute_identifier = serializers.SerializerMethodField()
+    fieldset_attribute_identifier = serializers.SerializerMethodField()
+
+    @extend_schema_field(OpenApiTypes.STR)
+    def get_project_name(self, state):
+        return state.project.name
+
+    @extend_schema_field(OpenApiTypes.STR)
+    def get_attribute_identifier(self, state):
+        return state.attribute.identifier
+
+    @extend_schema_field(OpenApiTypes.STR)
+    def get_fieldset_attribute_identifier(self, state):
+        return state.fieldset_attribute.identifier if state.fieldset_attribute else None
+
+    class Meta:
+        model = ProjectAttributeState
+        fields = ("state", "project_name", "attribute_identifier", "fieldset_attribute_identifier", "fieldset_attribute_index")

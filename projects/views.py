@@ -68,6 +68,7 @@ from projects.models import (
     ProjectPriority,
     DateType,
     ExternalReportLink,
+    ProjectAttributeState
 )
 from projects.models.attribute import AttributeLock, FieldSetAttribute, AttributeValueChoice
 from projects.models.utils import create_identifier
@@ -100,6 +101,7 @@ from projects.serializers.project import (
     SimpleProjectSerializer,
     ProjectPrioritySerializer,
     EmailMessageSerializer,
+    ProjectAttributeStateSerializer,
 )
 from projects.serializers.projectschema import (
     SimpleAttributeSerializer,
@@ -1048,6 +1050,20 @@ class ProjectViewSet(NestedViewSetMixin, viewsets.ModelViewSet):
             log.error("Error in projects/attribute_data %s", exc)
             return Response("Error", status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @extend_schema(
+        responses={
+            200: ProjectAttributeStateSerializer(many=True),
+        },
+    )
+    @action(
+        methods=["get"],
+        detail=True,
+        permission_classes=[IsAuthenticated],
+    )
+    def attribute_states(self, request, pk):
+        project = self.get_object()
+        return Response(ProjectAttributeStateSerializer(project.attribute_states.all(), many=True).data)
+
     def update(self, request, *args, **kwargs):
         fake = request.query_params.get('fake', False)
         # Store the original confirmed_fields before calling update
@@ -1293,6 +1309,78 @@ class AttributeViewSet(viewsets.ReadOnlyModelViewSet):
             return HttpResponse(status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         return HttpResponse(status=status.HTTP_200_OK)
+
+    @extend_schema(
+        responses={
+            200: ProjectAttributeStateSerializer,
+            400: OpenApiTypes.STR,
+            404: OpenApiTypes.STR,
+            500: OpenApiTypes.STR,
+        }
+    )
+    @action(
+        methods=["post"],
+        detail=False,
+        permission_classes=[IsAuthenticated],
+        url_path="set_state",
+        url_name="set_state"
+    )
+    def set_state(self, request):
+        try:
+            project_name = request.data.get("project_name")
+            attribute_identifier = request.data.get("attribute_identifier")
+            attribute_state = request.data.get("attribute_state", "").lower()
+
+            if not project_name:
+                return HttpResponse("Request body is missing project_name", status=status.HTTP_400_BAD_REQUEST)
+
+            if not attribute_identifier:
+                return HttpResponse("Request body is missing attribute_identifier", status=status.HTTP_400_BAD_REQUEST)
+
+            if not attribute_state or attribute_state not in ['empty', 'in_progress', 'completed']:
+                return HttpResponse("Request body is missing or has invalid attribute_state", status=status.HTTP_400_BAD_REQUEST)
+
+            if "." in attribute_identifier and "[" in attribute_identifier and "]" in attribute_identifier:
+                fieldset_attribute_identifier = attribute_identifier.split("[")[0]
+                fieldset_attribute_index = attribute_identifier.split("[")[1].split("]")[0]
+                attribute_identifier = attribute_identifier.split(".")[1]
+            else:
+                fieldset_attribute_identifier = request.data.get("fieldset_attribute_identifier", None)
+                fieldset_attribute_index = request.data.get("fieldset_attribute_index", None)
+
+            project = Project.objects.filter(name=project_name).first() if project_name else None
+            fieldset_attribute = Attribute.objects.filter(identifier=fieldset_attribute_identifier).first() if fieldset_attribute_identifier else None
+            attribute = Attribute.objects.filter(identifier=attribute_identifier).first() if attribute_identifier else None
+
+            if not project:
+                return HttpResponse("Project not found", status=status.HTTP_404_NOT_FOUND)
+
+            if not attribute:
+                return HttpResponse("Attribute not found", status=status.HTTP_404_NOT_FOUND)
+
+            if fieldset_attribute:
+                if not fieldset_attribute_index:
+                    return HttpResponse("Fieldset attribute index is required when fieldset is given", status=status.HTTP_400_BAD_REQUEST)
+                try:
+                    FieldSetAttribute.objects.get(attribute_source=fieldset_attribute, attribute_target=attribute)
+                except FieldSetAttribute.DoesNotExist:
+                    return HttpResponse("Attribute does not belong to the given fieldset", status=status.HTTP_400_BAD_REQUEST)
+            elif FieldSetAttribute.objects.filter(attribute_target=attribute).exists():
+                return HttpResponse("Attribute belongs to a fieldset but no fieldset_attribute_identifier was provided", status=status.HTTP_400_BAD_REQUEST)
+
+            project_attribute_state, _created = ProjectAttributeState.objects.update_or_create(
+                project=project,
+                attribute=attribute,
+                fieldset_attribute=fieldset_attribute,
+                fieldset_attribute_index=fieldset_attribute_index if fieldset_attribute else None,
+                defaults={"state": attribute_state}
+            )
+
+            return Response(ProjectAttributeStateSerializer(project_attribute_state).data)
+
+        except Exception as exc:
+            log.error(exc)
+            return HttpResponse("Internal server error", status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @extend_schema(

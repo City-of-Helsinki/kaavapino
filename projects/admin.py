@@ -36,6 +36,7 @@ from projects.models.project import (
     ProjectDeadline,
     EmailMessage,
     EmailTemplate,
+    ProjectAttributeState,
 )
 from .exporting import get_document_response
 from .models import (
@@ -176,6 +177,14 @@ class ProjectDeadlineInline(admin.TabularInline):
     can_delete = False
 
 
+class ProjectAttributeStateInline(admin.TabularInline):
+    model = ProjectAttributeState
+    fields = ("attribute", "fieldset_attribute", "fieldset_attribute_index", "state")
+    readonly_fields = ("attribute", "fieldset_attribute", "fieldset_attribute_index")
+    extra = 0
+    can_delete = False
+
+
 class AttributeValueChoiceInline(SortableInlineAdminMixin, admin.TabularInline):
     model = AttributeValueChoice
     extra = 0
@@ -266,7 +275,7 @@ class ProjectAdmin(GISModelAdmin):
         "owner_edit_override",
         "attribute_data",
     )
-    inlines = (ProjectPhaseLogInline, ProjectDeadlineInline)
+    inlines = (ProjectPhaseLogInline, ProjectDeadlineInline, ProjectAttributeStateInline)
 
     def get_form(self, request, obj=None, change=False, **kwargs):
         form = super(ProjectAdmin, self).get_form(request, obj, change, **kwargs)

@@ -51,7 +51,9 @@ from .project import (  # noqa
     FieldCommentFieldsetPathLocation,
     CommonProjectPhase,
     EmailTemplate,
-    EmailMessage
+    EmailMessage,
+    ProjectAttributeState,
+    ProjectAttributeMultipolygonGeometry
 )
 from .projectcomment import (  # noqa
     ProjectComment,
